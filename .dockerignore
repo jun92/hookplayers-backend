@@ -1,7 +1,10 @@
 target/
 debug/
+src/
 .git/
 .github/
 .gitignore
 .env
 *.md
+Cargo.*
+docker-compose.yml

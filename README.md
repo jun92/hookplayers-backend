@@ -42,20 +42,20 @@ curl -X POST http://localhost:3000/playerevent \
 
 ## 실행 방법
 
-### Docker Compose로 실행 (PostgreSQL 포함)
+### 로컬 Cargo 빌드 및 Docker 패키징 실행
+`Dockerfile`은 빌드 속도 최적화를 위해 사전 컴파일된 바이너리(`bin/<arch>/hookplayers-backend`)만 패키징합니다.
+
 ```bash
+# 1. 로컬 릴리즈 바이너리 빌드
+cargo build --release
+mkdir -p bin/amd64
+cp target/release/hookplayers-backend bin/amd64/hookplayers-backend
+
+# 2. Docker Compose 실행 (PostgreSQL 포함)
 docker compose up --build -d
 ```
 
-### 단독 Docker 이미지 빌드 및 실행
-```bash
-docker build -t hookplayers-backend .
-docker run -p 3000:3000 \
-  -e DATABASE_URL="postgres://postgres:postgres@host.docker.internal:5432/hookplayers" \
-  hookplayers-backend
-```
-
-### 로컬 Cargo 실행
+### 로컬 Cargo 직접 실행
 ```bash
 cp .env.example .env
 cargo run

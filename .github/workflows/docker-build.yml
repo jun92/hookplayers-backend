@@ -18,11 +18,53 @@ concurrency:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Cross-Build Multi-Arch Image (amd64 & arm64)
-    runs-on: ubuntu-latest
+  # 1. x64 러너와 ARM64 네이티브 러너 2대에서 동시에 호스트 직접 빌드 (Docker 빌더 레이어 미사용)
+  compile:
+    name: Build Binary (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "release-${{ matrix.arch }}"
+
+      - name: Build release binary natively
+        run: cargo build --release
+
+      - name: Upload compiled binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: binary-${{ matrix.arch }}
+          path: target/release/hookplayers-backend
+          if-no-files-found: error
+          retention-days: 1
+
+  # 2. 컴파일된 바이너리 2개만 받아 몇 초 만에 멀티 아키텍처 이미지 패키징 & 푸시
+  docker:
+    name: Package & Push Multi-Arch Image
+    needs: compile
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
@@ -31,8 +73,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # QEMU 에뮬레이션을 사용하지 않고 Dockerfile 내부에서 호스트(x86_64) CPU로
-      # 네이티브 크로스 컴파일하므로 setup-qemu-action이 필요 없습니다.
+      - name: Download amd64 binary
+        uses: actions/download-artifact@v8
+        with:
+          name: binary-amd64
+          path: bin/amd64
+
+      - name: Download arm64 binary
+        uses: actions/download-artifact@v8
+        with:
+          name: binary-arm64
+          path: bin/arm64
+
+      - name: Ensure executable permissions
+        run: chmod +x bin/amd64/hookplayers-backend bin/arm64/hookplayers-backend
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -57,7 +112,7 @@ jobs:
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build (and push) multi-arch Docker image
+      - name: Package and push multi-arch Docker image
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -66,5 +121,3 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,compression=zstd
